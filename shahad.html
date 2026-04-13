@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>3D Solar System Data-Link</title>
+    <style>
+        body { margin: 0; background: #000; color: #00d4ff; font-family: 'Courier New', Courier, monospace; overflow: hidden; }
+        #overlay { position: absolute; top: 20px; left: 20px; width: 350px; pointer-events: none; }
+        .hud-card { 
+            background: rgba(0, 10, 20, 0.9); 
+            border: 2px solid #00d4ff; 
+            padding: 20px; 
+            display: none;
+            box-shadow: 0 0 20px rgba(0, 212, 255, 0.5);
+            clip-path: polygon(0% 0%, 100% 0%, 100% 90%, 90% 100%, 0% 100%);
+        }
+        h2 { margin: 0 0 10px 0; text-transform: uppercase; letter-spacing: 3px; color: #fff; }
+        #instructions { position: absolute; bottom: 30px; width: 100%; text-align: center; color: #446688; letter-spacing: 2px; pointer-events: none; }
+    </style>
+</head>
+<body>
+
+    <div id="overlay">
+        <div id="info-card" class="hud-card">
+            <h2 id="planet-name">OBJECT</h2>
+            <p id="planet-desc">Analyzing...</p>
+        </div>
+    </div>
+
+    <div id="instructions">CLICK CELESTIAL BODY TO INITIALIZE FEED</div>
+
+    <script type="importmap">
+        { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/" } }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 2000);
+        camera.position.set(0, 50, 100);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+
+        // --- THE SUN (Ultra Bright) ---
+        const sunLight = new THREE.PointLight(0xffffff, 5000, 300);
+        scene.add(sunLight);
+        scene.add(new THREE.AmbientLight(0x333333));
+
+        // --- STARFIELD ---
+        const starGeo = new THREE.BufferGeometry();
+        const starCoords = [];
+        for(let i=0; i<8000; i++) {
+            starCoords.push((Math.random()-0.5)*1500, (Math.random()-0.5)*1500, (Math.random()-0.5)*1500);
+        }
+        starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starCoords, 3));
+        const starMat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.7 });
+        scene.add(new THREE.Points(starGeo, starMat));
+
+        const planets = [];
+
+        function addPlanet(name, size, color, distance, desc) {
+            const geo = new THREE.SphereGeometry(size, 32, 32);
+            // Higher emissive for the Sun
+            const isSun = name === "The Sun";
+            const mat = new THREE.MeshStandardMaterial({ 
+                color: color, 
+                emissive: color,
+                emissiveIntensity: isSun ? 2.5 : 0.1 
+            });
+            
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.position.x = distance;
+            mesh.userData = { name, desc };
+            scene.add(mesh);
+            planets.push(mesh);
+
+            if(distance > 0) {
+                const ringGeo = new THREE.RingGeometry(distance - 0.1, distance + 0.1, 128);
+                const ringMat = new THREE.MeshBasicMaterial({ color: 0x112233, side: THREE.DoubleSide });
+                const ring = new THREE.Mesh(ringGeo, ringMat);
+                ring.rotation.x = Math.PI / 2;
+                scene.add(ring);
+            }
+        }
+
+        // --- FULL DATASET ---
+        addPlanet("The Sun", 6, 0xffaa00, 0, "STAR: Massive glowing sphere of hydrogen and helium. 99.8% of the Solar System's mass.");
+        addPlanet("Mercury", 0.6, 0x888888, 12, "TERRESTRIAL: Smallest planet. Surface temperatures fluctuate between -173°C and 427°C.");
+        addPlanet("Venus", 1.1, 0xffd700, 18, "TERRESTRIAL: Hottest planet due to runaway greenhouse effect. Rains sulfuric acid.");
+        addPlanet("Earth", 1.2, 0x0077ff, 24, "TERRESTRIAL: Only known world with liquid water and life. Protected by a magnetic field.");
+        addPlanet("Mars", 0.7, 0xff4500, 30, "TERRESTRIAL: The Red Planet. Features massive dust storms and ancient dried-up riverbeds.");
+        addPlanet("Jupiter", 3.0, 0xd2b48c, 42, "GAS GIANT: Largest planet. Has 95+ moons and a 'Great Red Spot' storm wider than Earth.");
+        addPlanet("Saturn", 2.5, 0xedc9af, 55, "GAS GIANT: Famous for its massive ring system composed of ice and rock debris.");
+        addPlanet("Uranus", 1.8, 0xafeeee, 68, "ICE GIANT: Rotates on its side. Atmosphere contains methane, giving it a cyan tint.");
+        addPlanet("Neptune", 1.8, 0x4169e1, 80, "ICE GIANT: Most distant major planet. Home to the strongest winds in the solar system.");
+        addPlanet("Pluto", 0.4, 0xdddddd, 90, "DWARF PLANET: Icy world with a heart-shaped glacier and 5 moons of its own.");
+
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+
+        window.addEventListener('mousedown', (e) => {
+            mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+            raycaster.setFromCamera(mouse, camera);
+            const hits = raycaster.intersectObjects(planets);
+
+            if (hits.length > 0) {
+                const data = hits[0].object.userData;
+                document.getElementById('planet-name').innerText = data.name;
+                document.getElementById('planet-desc').innerText = data.desc;
+                document.getElementById('info-card').style.display = 'block';
+            } else {
+                document.getElementById('info-card').style.display = 'none';
+            }
+        });
+
+        function animate() {
+            requestAnimationFrame(animate);
+            planets.forEach((p, index) => {
+                // Orbiting animation
+                const speed = 0.001 * (10 / (index + 1));
+                const time = Date.now() * speed;
+                if(p.userData.name !== "The Sun") {
+                    p.position.x = Math.cos(time) * (12 + index * 8);
+                    p.position.z = Math.sin(time) * (12 + index * 8);
+                }
+                p.rotation.y += 0.01;
+            });
+            controls.update();
+            renderer.render(scene, camera);
+        }
+        animate();
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
